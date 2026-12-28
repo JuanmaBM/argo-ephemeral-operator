@@ -1,114 +1,130 @@
-import React, { useState, useEffect } from 'react';
-import {
-  Modal,
-  ModalVariant,
-  Button,
-  Form,
-  FormGroup,
-  TextInput,
-  Alert,
-} from '@patternfly/react-core';
-import { useExtendExpiration } from '../../hooks/useEphemeralApps';
-import { EphemeralApplication } from '@/api/types';
-
-interface UpdateAppModalProps {
-  isOpen: boolean;
+import { describeError } from '../../api/client';
+import { notify } from '../Feedback';
+import { useState } from 'react';
+import { Dialog } from '../Dialog';
+import { useExtendExpiration, useDeleteEnvironment } from '../../hooks/useEphemeralApps';
+import type { EphemeralApplication } from '../../api/types';
+export function UpdateAppModal({
+  app,
+  remove,
+  onClose,
+}: {
+  app: EphemeralApplication;
+  remove: boolean;
   onClose: () => void;
-  ephemeralApp: EphemeralApplication | null;
-}
-
-export const UpdateAppModal: React.FC<UpdateAppModalProps> = ({ 
-  isOpen, 
-  onClose, 
-  ephemeralApp 
-}) => {
-  const [expirationDateTime, setExpirationDateTime] = useState('');
-
-  const extendMutation = useExtendExpiration();
-
-  // Update the value when the app changes
-  useEffect(() => {
-    if (ephemeralApp?.spec.expirationDate) {
-      // Convert from RFC3339 (UTC) to datetime-local format (local time)
-      const date = new Date(ephemeralApp.spec.expirationDate);
-      // Adjust for timezone offset to get local time
-      const offset = date.getTimezoneOffset() * 60000; // offset in milliseconds
-      const localDate = new Date(date.getTime() - offset);
-      const formattedDate = localDate.toISOString().slice(0, 16);
-      setExpirationDateTime(formattedDate);
-    }
-  }, [ephemeralApp]);
-
-  const handleSubmit = async () => {
-    if (!ephemeralApp) return;
-
-    try {
-      // Convert from datetime-local (local time) to RFC3339 (UTC)
-      // The input datetime-local gives us a string like "2024-11-25T15:00"
-      // which is already in local time, so we just create a Date object
-      const date = new Date(expirationDateTime);
-      const expirationDateRFC3339 = date.toISOString();
-
-      await extendMutation.mutateAsync({
-        name: ephemeralApp.metadata.name,
-        namespace: ephemeralApp.metadata.namespace || 'default',
-        expirationDate: expirationDateRFC3339,
-      });
-
-      onClose();
-    } catch (error) {
-      console.error('Failed to update environment:', error);
-    }
-  };
-
-
+}) {
+  const update = useExtendExpiration(),
+    del = useDeleteEnvironment(),
+    [confirm, type] = useState(''),
+    [invalid, warn] = useState(false),
+    [date, setDate] = useState('');
+  const { name, namespace = 'default' } = app.metadata;
+  const action = remove ? 'Delete environment' : 'Update expiration';
   return (
-    <Modal
-      variant={ModalVariant.medium}
-      title="Update Expiration Date"
-      isOpen={isOpen}
-      onClose={onClose}
-      actions={[
-        <Button
-          key="update"
-          variant="primary"
-          onClick={handleSubmit}
-          isDisabled={!expirationDateTime || extendMutation.isPending}
-          isLoading={extendMutation.isPending}
-        >
-          Update
-        </Button>,
-        <Button key="cancel" variant="link" onClick={onClose}>
-          Cancel
-        </Button>,
-      ]}
-    >
-      {extendMutation.isError && (
-        <Alert variant="danger" title="Error updating environment" isInline>
-          {(extendMutation.error as Error).message}
-        </Alert>
-      )}
-
-      <Form style={{ marginTop: '1rem' }}>
-        <FormGroup
-          label="New Expiration Date & Time"
-          isRequired
-          fieldId="expirationDateTime"
-        >
-          <div>
-            <p style={{ fontSize: '0.875rem', color: '#6a6e73', marginBottom: '0.5rem' }}>
-              When this environment should be automatically deleted
+    <Dialog title={action} close={onClose}>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (del.isPending || update.isPending || (remove && confirm !== name)) return;
+          if (!remove && !(Date.parse(date) > Date.now())) {
+            warn(true);
+            return;
+          }
+          const opts = {
+            onSuccess: () => {
+              notify(
+                (remove ? 'Deletion requested for ' : 'Expiration updated for ') +
+                  namespace +
+                  '/' +
+                  name,
+              );
+              onClose();
+            },
+          };
+          if (remove) del.mutate({ name, namespace }, opts);
+          else
+            update.mutate({ name, namespace, expirationDate: new Date(date).toISOString() }, opts);
+        }}
+      >
+        <strong>
+          {namespace} / {name}
+        </strong>
+        {remove ? (
+          <>
+            <p>
+              This removes the environment and its deployed resources. This action cannot be undone.
             </p>
-            <TextInput
-              isRequired
-              type="datetime-local"
-              id="expirationDateTime"
-              value={expirationDateTime}
-              onChange={(_event, value) => setExpirationDateTime(value)}
-            />
-          </div>
-        </FormGroup>
-      </Form>
-    </Modal>
+            <label>
+              Type {name} to confirm
+              <input
+                className="cat-control"
+                autoComplete="off"
+                value={confirm}
+                onChange={(e) => type(e.target.value)}
+              />
+            </label>
+          </>
+        ) : (
+          <>
+            <p>Current expiration · {new Date(app.spec.expirationDate).toLocaleString()}</p>
+            <div
+              className="cat-toolbar"
+              role="group"
+              aria-label="Extend from current expiration or now"
+            >
+              {[1, 6, 24].map((h) => (
+                <button
+                  className="btn btn-secondary"
+                  key={h}
+                  type="button"
+                  onClick={() => {
+                    const next = new Date(
+                      Math.ceil(
+                        (Math.max(Date.now(), Date.parse(app.spec.expirationDate)) + h * 3600000) /
+                          60000,
+                      ) * 60000,
+                    );
+                    setDate(
+                      new Date(next.getTime() - next.getTimezoneOffset() * 60000)
+                        .toISOString()
+                        .slice(0, 16),
+                    );
+                    warn(false);
+                  }}
+                >
+                  +{h}h
+                </button>
+              ))}
+            </div>
+            <label>
+              New expiration · local time
+              <input
+                required
+                className="cat-control"
+                type="datetime-local"
+                value={date}
+                onChange={(e) => setDate(e.target.value)}
+              />
+            </label>
+          </>
+        )}
+        {(update.isError || del.isError) && (
+          <p role="alert">{describeError(remove ? del.error : update.error)}</p>
+        )}
+        {invalid && <p role="alert">Choose a future expiration.</p>}
+        <footer>
+          <button type="button" className="btn btn-secondary" onClick={onClose}>
+            Cancel
+          </button>
+          <button
+            aria-busy={update.isPending || del.isPending}
+            disabled={update.isPending || del.isPending || (remove && confirm !== name)}
+            className={'btn ' + (remove ? 'danger' : 'btn-primary')}
+          >
+            {action}
+          </button>
+        </footer>
+      </form>
+    </Dialog>
   );
-};
+}

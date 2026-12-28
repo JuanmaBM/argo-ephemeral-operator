@@ -1,11 +1,11 @@
 // TypeScript types matching the Go CRD
 
 export interface EphemeralApplication {
-  apiVersion: string;
-  kind: string;
+  apiVersion?: string;
+  kind?: string;
   metadata: Metadata;
   spec: EphemeralApplicationSpec;
-  status: EphemeralApplicationStatus;
+  status?: EphemeralApplicationStatus;
 }
 
 export interface Metadata {
@@ -19,7 +19,7 @@ export interface Metadata {
 export interface EphemeralApplicationSpec {
   repoURL: string;
   path: string;
-  targetRevision: string;
+  targetRevision?: string;
   expirationDate: string;
   namespaceName?: string;
   secrets?: SecretReference[];
@@ -69,9 +69,9 @@ export interface Condition {
 }
 
 export interface EphemeralApplicationList {
-  apiVersion: string;
-  kind: string;
-  items: EphemeralApplication[];
+  apiVersion?: string;
+  kind?: string;
+  items: EphemeralApplication[] | null;
 }
 
 export interface MetricsResponse {
@@ -98,4 +98,3 @@ export interface CreateEnvironmentRequest {
   };
   spec: EphemeralApplicationSpec;
 }
-

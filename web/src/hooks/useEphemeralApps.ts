@@ -1,6 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { ephemeralAppsApi } from '../api/ephemeralApps';
-import type { CreateEnvironmentRequest, EphemeralApplication } from '../api/types';
+import type { CreateEnvironmentRequest } from '../api/types';
 
 const QUERY_KEY = 'ephemeralApps';
 
@@ -17,6 +17,7 @@ export const useEphemeralApp = (name: string, namespace = 'default') => {
     queryKey: [QUERY_KEY, name, namespace],
     queryFn: () => ephemeralAppsApi.get(name, namespace),
     enabled: !!name,
+    refetchInterval: 30000,
   });
 };
 
@@ -27,6 +28,7 @@ export const useCreateEnvironment = () => {
     mutationFn: (request: CreateEnvironmentRequest) => ephemeralAppsApi.create(request),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [QUERY_KEY] });
+      queryClient.invalidateQueries({ queryKey: ['metrics'] });
     },
   });
 };
@@ -39,6 +41,7 @@ export const useDeleteEnvironment = () => {
       ephemeralAppsApi.delete(name, namespace),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [QUERY_KEY] });
+      queryClient.invalidateQueries({ queryKey: ['metrics'] });
     },
   });
 };
@@ -59,12 +62,13 @@ export const useExtendExpiration = () => {
       ephemeralAppsApi.update(
         name,
         {
-          spec: { expirationDate } as EphemeralApplication['spec'],
+          spec: { expirationDate },
         },
-        namespace
+        namespace,
       ),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [QUERY_KEY] });
+      queryClient.invalidateQueries({ queryKey: ['metrics'] });
     },
   });
 };
@@ -76,4 +80,3 @@ export const useMetrics = () => {
     refetchInterval: 60000, // Refetch every minute
   });
 };
-

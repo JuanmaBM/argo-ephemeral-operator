@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="140" viewBox="0 0 32 28" role="img"><title>CatCSS</title>
+          <path
+            fill="#38d9bc"
+            d="M0 8V2Q0 0 2 1L15 8ZM32 8V2Q32 0 30 1L17 8ZM16 10L31 20L17 27Q16 28 15 27L1 20Z"
+          />
+          <path fill="#008f78" d="M0 9H15L0 19ZM32 9H17L32 19Z" />
+        </svg>

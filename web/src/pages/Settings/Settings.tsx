@@ -1,112 +1,123 @@
-import React, { useState, useEffect } from 'react';
-import {
-  PageSection,
-  Title,
-  Card,
-  CardBody,
-  Form,
-  FormGroup,
-  TextArea,
-  Button,
-  Alert,
-  AlertActionCloseButton,
-} from '@patternfly/react-core';
-
-export const Settings: React.FC = () => {
-  const [token, setToken] = useState('');
-  const [showSuccess, setShowSuccess] = useState(false);
-
-  useEffect(() => {
-    // Load existing token
-    const savedToken = localStorage.getItem('k8s_token');
-    if (savedToken) {
-      setToken(savedToken);
+import { Icon } from '../../components/Icon';
+import { checkAccess } from '../../api/ephemeralApps';
+import { describeError } from '../../api/client';
+import { Link } from 'react-router-dom';
+import { useState, useRef, useEffect } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { demo } from '../../api/demo';
+export function Settings() {
+  const [token, set] = useState(''),
+    [msg, notify] = useState('');
+  const client = useQueryClient();
+  const [busy, checking] = useState(false);
+  const [connected, mark] = useState(false);
+  const pending = useRef<AbortController>();
+  useEffect(() => () => pending.current?.abort(), []);
+  async function verify() {
+    if (!token.trim() || demo || pending.current) return;
+    const controller = new AbortController();
+    pending.current = controller;
+    checking(true);
+    mark(false);
+    notify('Checking API access…');
+    try {
+      const result = await checkAccess(token, controller.signal);
+      if (controller.signal.aborted) return;
+      save(token.trim());
+      mark(true);
+      notify('Connected. Environments reported by the API: ' + result.totalEnvironments);
+    } catch (error) {
+      if (!controller.signal.aborted) notify(describeError(error));
+    } finally {
+      pending.current = undefined;
+      if (!controller.signal.aborted) checking(false);
     }
-  }, []);
-
-  const handleSave = () => {
-    localStorage.setItem('k8s_token', token);
-    setShowSuccess(true);
-    setTimeout(() => setShowSuccess(false), 3000);
-  };
-
-  const handleClear = () => {
-    setToken('');
-    localStorage.removeItem('k8s_token');
-    setShowSuccess(false);
-  };
-
+  }
+  function save(value: string) {
+    if (demo) return;
+    if (value) sessionStorage.setItem('k8s_token', value);
+    else {
+      sessionStorage.removeItem('k8s_token');
+      localStorage.removeItem('k8s_token');
+    }
+    client.clear();
+    set('');
+    notify(value ? 'Token saved.' : 'Token removed.');
+  }
   return (
     <>
-      <PageSection variant="light">
-        <Title headingLevel="h1" size="2xl">
-          Authentication
-        </Title>
-      </PageSection>
-
-      <PageSection>
-        <Card>
-          <CardBody>
-            {showSuccess && (
-              <Alert
-                variant="success"
-                title="Token saved successfully"
-                actionClose={<AlertActionCloseButton onClose={() => setShowSuccess(false)} />}
-                style={{ marginBottom: '1rem' }}
-              />
-            )}
-
-            <Title headingLevel="h2" size="lg" style={{ marginBottom: '1rem' }}>
-              Kubernetes Authentication
-            </Title>
-
-            <p style={{ marginBottom: '1rem' }}>
-              Enter your Kubernetes ServiceAccount token to authenticate with the API.
+      <h1>Settings</h1>
+      <article className="cat-panel access">
+        <h2>
+          <Icon name="layers" /> Cluster access
+        </h2>
+        {demo ? (
+          <>
+            <p>
+              Local demo · No cluster is connected. Changes reset on reload. Credentials are
+              disabled.
             </p>
-
-            <Alert
-              variant="info"
-              title="How to get a token"
-              isInline
-              style={{ marginBottom: '1rem' }}
-            >
-              <p>Run these commands to create a ServiceAccount and get a token:</p>
-              <pre style={{ marginTop: '0.5rem', background: '#f5f5f5', padding: '1rem' }}>
-                {`kubectl create serviceaccount ephemeral-user -n default
-kubectl create clusterrolebinding ephemeral-user-binding \\
-  --clusterrole=cluster-admin \\
-  --serviceaccount=default:ephemeral-user
-kubectl create token ephemeral-user -n default --duration=24h`}
-              </pre>
-            </Alert>
-
-            <Form>
-              <FormGroup label="ServiceAccount Token" isRequired fieldId="token">
-                <TextArea
-                  isRequired
-                  type="text"
-                  id="token"
-                  name="token"
-                  value={token}
-                  onChange={(_, value) => setToken(value)}
-                  rows={8}
-                  placeholder="Paste your Kubernetes token here..."
-                />
-              </FormGroup>
-
-              <div style={{ display: 'flex', gap: '1rem', marginTop: '1rem' }}>
-                <Button variant="primary" onClick={handleSave} isDisabled={!token}>
-                  Save Token
-                </Button>
-                <Button variant="secondary" onClick={handleClear}>
-                  Clear Token
-                </Button>
+            <dl>
+              <div>
+                <dt>Backend</dt>
+                <dd>In-memory data</dd>
               </div>
-            </Form>
-          </CardBody>
-        </Card>
-      </PageSection>
+              <div>
+                <dt>Writes to Kubernetes</dt>
+                <dd>Disabled</dd>
+              </div>
+            </dl>
+            <Link to="/environments">Open environments</Link>
+          </>
+        ) : (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void verify();
+            }}
+          >
+            <p>
+              Access is checked with a read-only metrics request before saving. Use a Kubernetes
+              ServiceAccount token. This tab keeps the token in session storage. Clear the token
+              when finished. Use a trusted device.
+            </p>
+            <label>
+              ServiceAccount token
+              <input
+                className="cat-control"
+                disabled={busy}
+                type="password"
+                autoComplete="off"
+                value={token}
+                onChange={(e) => set(e.target.value)}
+              />
+            </label>
+            <footer>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={busy}
+                onClick={() => {
+                  mark(false);
+                  save('');
+                }}
+              >
+                Clear token
+              </button>
+              <button aria-busy={busy} disabled={busy || !token.trim()} className="btn btn-primary">
+                Test and save
+              </button>
+            </footer>
+            <p role="status">
+              {msg ||
+                (new URLSearchParams(location.search).has('expired')
+                  ? 'Session rejected. Enter a valid token.'
+                  : '')}
+            </p>
+            {connected && <Link to="/environments">Open environments</Link>}
+          </form>
+        )}
+      </article>
     </>
   );
-};
-
+}

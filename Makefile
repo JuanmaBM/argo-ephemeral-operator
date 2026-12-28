@@ -83,7 +83,7 @@ docker-build-api: ## Build API server docker image.
 	docker build -t ${IMG_API} -f Dockerfile.api .
 
 .PHONY: docker-build-ui
-docker-build-ui: build-ui ## Build UI docker image.
+docker-build-ui: ## Build UI docker image.
 	docker build -t ${IMG_UI} -f Dockerfile.ui .
 
 .PHONY: docker-push

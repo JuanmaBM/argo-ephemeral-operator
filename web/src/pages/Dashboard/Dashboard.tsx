@@ -1,104 +1,54 @@
-import React, { useState } from 'react';
-import {
-  PageSection,
-  Title,
-  Toolbar,
-  ToolbarContent,
-  ToolbarItem,
-  Button,
-  Card,
-  CardBody,
-  EmptyState,
-  EmptyStateIcon,
-  EmptyStateBody,
-  Spinner,
-  Alert,
-} from '@patternfly/react-core';
-import { PlusCircleIcon, CubesIcon } from '@patternfly/react-icons';
-import { useEphemeralApps, useMetrics } from '../../hooks/useEphemeralApps';
+import { Icon } from '../../components/Icon';
+import { describeError } from '../../api/client';
+import { Loading } from '../../components/Feedback';
+import { useState } from 'react';
+import { useEphemeralApps } from '../../hooks/useEphemeralApps';
 import { EphemeralAppTable } from '../../components/EphemeralAppTable/EphemeralAppTable';
 import { CreateAppModal } from '../../components/CreateAppModal/CreateAppModal';
-import { MetricsCards } from '../../components/MetricsCards/MetricsCards';
-
-export const Dashboard: React.FC = () => {
-  const { data: environments, isLoading, error } = useEphemeralApps();
-  const { data: metrics } = useMetrics();
-  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
-
-  if (isLoading) {
-    return (
-      <PageSection isFilled>
-        <Spinner size="xl" />
-      </PageSection>
-    );
-  }
-
-  if (error) {
-    return (
-      <PageSection>
-        <Alert variant="danger" title="Error loading environments">
-          {(error as Error).message}
-        </Alert>
-      </PageSection>
-    );
-  }
-
+export function Dashboard() {
+  const apps = useEphemeralApps();
+  const [create, setCreate] = useState(false);
   return (
     <>
-      <PageSection variant="light">
-        <Title headingLevel="h1" size="2xl">
-          Ephemeral Environments
-        </Title>
-      </PageSection>
-
-      {metrics && (
-        <PageSection>
-          <MetricsCards metrics={metrics} />
-        </PageSection>
+      <div className="cat-page-header">
+        <div>
+          <h1>Environments</h1>
+          {apps.dataUpdatedAt > 0 && (
+            <small className="stamp">
+              <span className={apps.isError ? 'stale' : ''} />
+              {apps.isError ? 'Last successful update' : 'Updated'}{' '}
+              {new Date(apps.dataUpdatedAt).toLocaleTimeString([], {
+                hour: '2-digit',
+                minute: '2-digit',
+                second: '2-digit',
+              })}
+            </small>
+          )}
+        </div>
+        <div className="cat-toolbar">
+          <button
+            className="btn btn-secondary reload"
+            aria-busy={apps.isFetching}
+            disabled={apps.isFetching}
+            onClick={() => {
+              apps.refetch();
+            }}
+          >
+            {!apps.isFetching && <Icon name="refresh" />} Refresh
+          </button>
+          <button className="btn btn-primary" onClick={() => setCreate(true)}>
+            <Icon name="plus" /> Create environment
+          </button>
+        </div>
+      </div>
+      {apps.isError && (
+        <p role="alert">
+          {apps.data ? 'Refresh failed. Showing previous results.' : 'Cannot load environments.'}{' '}
+          {describeError(apps.error)}
+        </p>
       )}
-
-      <PageSection>
-        <Card>
-          <CardBody>
-            <Toolbar>
-              <ToolbarContent>
-                <ToolbarItem>
-                  <Button
-                    variant="primary"
-                    icon={<PlusCircleIcon />}
-                    onClick={() => setIsCreateModalOpen(true)}
-                  >
-                    Create Environment
-                  </Button>
-                </ToolbarItem>
-              </ToolbarContent>
-            </Toolbar>
-
-            {environments && environments.length > 0 ? (
-              <EphemeralAppTable environments={environments} />
-            ) : (
-              <EmptyState>
-                <EmptyStateIcon icon={CubesIcon} />
-                <Title headingLevel="h2" size="lg">
-                  No ephemeral environments
-                </Title>
-                <EmptyStateBody>
-                  Create your first ephemeral environment to get started.
-                </EmptyStateBody>
-                <Button variant="primary" onClick={() => setIsCreateModalOpen(true)}>
-                  Create Environment
-                </Button>
-              </EmptyState>
-            )}
-          </CardBody>
-        </Card>
-      </PageSection>
-
-      <CreateAppModal
-        isOpen={isCreateModalOpen}
-        onClose={() => setIsCreateModalOpen(false)}
-      />
+      {apps.isLoading ? <Loading /> : apps.data && <EphemeralAppTable environments={apps.data} />}
+      {create && <CreateAppModal onClose={() => setCreate(false)} />}
     </>
   );
-};
-
+}

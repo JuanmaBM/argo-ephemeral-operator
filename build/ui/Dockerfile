@@ -8,7 +8,10 @@ COPY web/package*.json ./
 RUN npm ci --legacy-peer-deps
 
 # Copy source and build
-COPY web/ ./
+# Keep host dependencies and demo artifacts out of the Linux build.
+COPY web/index.html web/tsconfig*.json web/vite.config.ts ./
+COPY web/public/ ./public/
+COPY web/src/ ./src/
 RUN npm run build
 
 # Stage 2: Serve with Nginx
